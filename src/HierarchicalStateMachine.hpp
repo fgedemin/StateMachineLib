@@ -1,5 +1,6 @@
 #pragma once
-#include "StateCoordinator.hpp"
+#include "StateBase.hpp"
+#include "StateController.hpp"
 
 namespace HierarchicalSystem
 {
@@ -17,15 +18,17 @@ namespace HierarchicalSystem
     template<class TContext, uint8_t depth>
     class StateMachine
     {
+        static_assert(depth > 0, "HSM depth must be at least 1.");
+
     public:
-        explicit StateMachine(TContext* context, bool handleAncestorReentry = false) : handleAncestorReentry(handleAncestorReentry), targetState(nullptr), coordinator(context)
+        explicit StateMachine(TContext* context, bool handleAncestorReentry = false) : controller(context), handleAncestorReentry(handleAncestorReentry)
         {
 
         }
 
         bool isCurrentState(State<TContext>& target) const
         {
-            return coordinator.isCurrentState(target);
+            return controller.isCurrentState(target);
         }
 
         void update();
@@ -33,13 +36,12 @@ namespace HierarchicalSystem
 
     private:
         static State<TContext>* findLeastCommonAncestorState(State<TContext>* const s1, State<TContext>* const s2);
+        static uint8_t buildStateStack(State<TContext>* state, State<TContext>* const ancestor, State<TContext>** stateStack);
 
-        void stageTransitionsTopDown(State<TContext>* state, State<TContext>* const ancestor, TransitionType type);
-        void stageTransitionsBottomUp(State<TContext>* state, State<TContext>* const ancestor, TransitionType type);
+        void applyTransition();
 
+        StateController<TContext, State<TContext>> controller;
         bool const handleAncestorReentry;
-        State<TContext>* targetState;
-        StateCoordinator<TContext, (depth * 3) + 1> coordinator;
     };
 }
 
@@ -76,63 +78,87 @@ HierarchicalSystem::State<TContext>* HierarchicalSystem::StateMachine<TContext, 
 }
 
 template<class TContext, uint8_t depth>
-void HierarchicalSystem::StateMachine<TContext, depth>::stageTransitionsTopDown(HierarchicalSystem::State<TContext>* state, HierarchicalSystem::State<TContext>* const ancestor, TransitionType type)
+uint8_t HierarchicalSystem::StateMachine<TContext, depth>::buildStateStack(State<TContext> *state, State<TContext> *const ancestor, State<TContext> **stateStack)
 {
-    static HierarchicalSystem::State<TContext>* stateStack[depth] = {};
-    uint8_t stateStackTop = 0;
+    uint8_t top = 0;
 
-    while (state && state != ancestor && stateStackTop < depth)
+    while (state && state != ancestor && top < depth)
     {
-        stateStack[stateStackTop++] = state;
+        stateStack[top++] = state;
         state = state->parent;
     }
 
-    while (stateStackTop > 0)
-    {
-        state = stateStack[--stateStackTop];
-        coordinator.stageActiveTransition(type, state);
-    }
-}
-
-template<class TContext, uint8_t depth>
-void HierarchicalSystem::StateMachine<TContext, depth>::stageTransitionsBottomUp(HierarchicalSystem::State<TContext>* state, HierarchicalSystem::State<TContext>* const ancestor, TransitionType type)
-{
-    while (state && state != ancestor)
-    {
-        coordinator.stageActiveTransition(type, state);
-        state = state->parent;
-    }
+    return top;
 }
 
 template<class TContext, uint8_t depth>
 void HierarchicalSystem::StateMachine<TContext, depth>::transitionTo(HierarchicalSystem::State<TContext>& target, bool immediate)
 {
-    targetState = &target;
-
-    auto activeState = static_cast<HierarchicalSystem::State<TContext>*>(coordinator.getActiveState());
-    auto leastCommonAncestor = findLeastCommonAncestorState(activeState, targetState);
-
-    if (handleAncestorReentry && leastCommonAncestor == targetState)
-        leastCommonAncestor = leastCommonAncestor->parent;
-
-    if (activeState && activeState->is(StateStatus::Exiting))
-        activeState = activeState->parent;
-
-    coordinator.clearPendingTransitions();
-    stageTransitionsBottomUp(activeState, leastCommonAncestor, TransitionType::Exit);
-
-    coordinator.stageCurrentTransition(targetState);
-
-    stageTransitionsTopDown(targetState, leastCommonAncestor, TransitionType::Enter);
+    controller.schedule(target);
 
     if (immediate)
-        coordinator.execute();
+        applyTransition();
+}
+
+template<class TContext, uint8_t depth>
+void HierarchicalSystem::StateMachine<TContext, depth>::applyTransition()
+{
+    if (controller.isTransitionPending() == false)
+        return;
+
+    uint8_t const version = controller.getVersion();
+    State<TContext>* const target = controller.take();
+
+    State<TContext>* lca = findLeastCommonAncestorState(controller.getActiveState(), target);
+
+    if (handleAncestorReentry && lca == target)
+        lca = lca->parent;
+
+    while (State<TContext>* const state = controller.getActiveState())
+    {
+        if (state == lca)
+            break;
+
+        if (controller.exit(state, state->parent, version) == false)
+            return;
+    }
+
+    controller.setCurrentState(target);
+
+    State<TContext>* stack[depth];
+    uint8_t count = buildStateStack(target, lca, stack);
+
+    while (count > 0)
+    {
+        if (controller.enter(stack[--count], version) == false)
+            return;
+    }
 }
 
 template<class TContext, uint8_t depth>
 void HierarchicalSystem::StateMachine<TContext, depth>::update()
 {
-    stageTransitionsTopDown(targetState, nullptr, TransitionType::Update);
-    
-    coordinator.execute();
+    uint8_t const version = controller.getVersion();
+
+    if (controller.isTransitionPending())
+    {
+        applyTransition();
+
+        if (controller.isStale(version))
+            return;
+    }
+
+    State<TContext>* const active = controller.getActiveState();
+
+    if (active == nullptr)
+        return;
+
+    State<TContext>* stack[depth];
+    uint8_t count = buildStateStack(active, nullptr, stack);
+
+    while (count > 0)
+    {
+        if (controller.update(stack[--count], version) == false)
+            return;
+    }
 }

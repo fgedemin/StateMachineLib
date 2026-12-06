@@ -14,7 +14,7 @@ static void update(FooContext* const ctx)
     }
 
     if (((ctx->count +1) % 6) == 0)
-        ctx->transitionTo(FooContext::sCooldown);
+        ctx->hsm->transitionTo(FooContext::sCooldown);
 }
 
 HState<FooContext> FooContext::sRun(&FooContext::sOnGroup, enter, update, nullptr);

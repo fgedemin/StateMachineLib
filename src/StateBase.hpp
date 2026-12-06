@@ -10,9 +10,9 @@ template<class TContext>
 struct StateBase
 {
 public:
-    bool is(StateStatus status) const
+    bool is(StateStatus target) const
     {
-        return this->status == status;
+        return this->status == target;
     }
 
     void enter(TContext* const context) const
@@ -42,7 +42,7 @@ public:
     }
 
 protected:
-    StateBase(StateCallback<TContext> enter, StateCallback<TContext> update, StateCallback<TContext> exit) : status(static_cast<StateStatus>(0)), enterCallback(enter), updateCallback(update), exitCallback(exit)
+    StateBase(StateCallback<TContext> enter, StateCallback<TContext> update, StateCallback<TContext> exit) : status(StateStatus::Standby), enterCallback(enter), updateCallback(update), exitCallback(exit)
     {
 
     }
