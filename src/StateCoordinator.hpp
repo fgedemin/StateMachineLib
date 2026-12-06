@@ -1,10 +1,18 @@
 #pragma once
 #include "StateBase.hpp"
 
-enum class TransitionType : uint8_t { Enter = 1, Update = 2, Exit = 3 };
+#if __cplusplus >= 201402L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201402L)
+    #define SMLIB_DEPRECATED(msg) [[deprecated(msg)]]
+#elif defined(__GNUC__) || defined(__clang__)
+    #define SMLIB_DEPRECATED(msg) __attribute__((deprecated(msg)))
+#else
+    #define SMLIB_DEPRECATED(msg)
+#endif
+
+enum class SMLIB_DEPRECATED("'StateCoordinator' is deprecated; Use 'StateController' instead.") TransitionType : uint8_t { Enter = 1, Update = 2, Exit = 3 };
 
 template<class TContext, uint8_t SZ>
-class StateCoordinator
+class SMLIB_DEPRECATED("'StateCoordinator' is deprecated; Use 'StateController' instead.") StateCoordinator
 {
 public:
     explicit StateCoordinator(TContext* context) : currentState(nullptr), activeState(nullptr), context(context), currentTransition(0), pendingTransitions(0), transitionOccurred(false), transitionBuffer{}
@@ -50,7 +58,7 @@ private:
     uint8_t currentTransition;
     uint8_t pendingTransitions;
     bool transitionOccurred;
-   
+
     struct
     {
         TransitionType type;
@@ -80,7 +88,7 @@ void StateCoordinator<TContext, SZ>::execute()
     {
         auto transition = transitionBuffer[currentTransition];
         currentTransition = (currentTransition + 1) % SZ;
-        
+
         *transition.source = transition.target;
 
         if (*transition.source == nullptr)
@@ -100,3 +108,5 @@ void StateCoordinator<TContext, SZ>::execute()
         }
     }
 }
+
+#undef SMLIB_DEPRECATED

@@ -1,21 +1,21 @@
 {
     "name": "StateMachineLib",
-    "version": "3.0.2",
+    "version": "4.0.0",
     "description": "A State Machine library for Arduino that provides usage of Finite State Machines (FSM) and Hierarchical State Machines (HSM).",
-    "keywords": "state, machine, finite-state-machine, hierarchical-state-machine, fsm, hsm",
+    "keywords": ["state", "machine", "finite-state-machine", "hierarchical-state-machine", "fsm", "hsm", "finite", "hierarchical", "nested", "embedded"],
     "repository":
     {
       "type": "git",
-      "url": "https://github.com/0verflux/StateMachineLib.git"
+      "url": "https://github.com/fgedemin/StateMachineLib.git"
     },
     "authors":
     [
       {
-        "name": "0verflux",
+        "name": "Gedeon (fgedemin)",
         "maintainer": true
       }
     ],
-    "license": "GPL-3.0-only",
-    "frameworks": "arduino",
-    "platforms": "atmelavr"
+    "license": "MIT",
+    "frameworks": "*",
+    "platforms": "*"
   }

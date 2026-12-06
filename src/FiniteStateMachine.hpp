@@ -1,9 +1,10 @@
 #pragma once
-#include "StateCoordinator.hpp"
+#include "StateBase.hpp"
+#include "StateController.hpp"
 
 namespace FiniteSystem
 {
-    template <class TContext>
+    template<class TContext>
     struct State : StateBase<TContext>
     {
         State(StateCallback<TContext> enter, StateCallback<TContext> update, StateCallback<TContext> exit) : StateBase<TContext>(enter, update, exit)
@@ -16,22 +17,23 @@ namespace FiniteSystem
     class StateMachine
     {
     public:
-        explicit StateMachine(TContext* context) : targetState(nullptr), coordinator(context)
+        explicit StateMachine(TContext* context) : controller(context)
         {
 
         }
 
         bool isCurrentState(State<TContext>& target) const
         {
-            return coordinator.isCurrentState(target);
+            return controller.isCurrentState(target);
         }
 
         void update();
         void transitionTo(State<TContext>& target, bool immediate = false);
-    
+
     private:
-        State<TContext>* targetState;
-        StateCoordinator<TContext, 4> coordinator;
+        void applyTransition();
+
+        StateController<TContext, State<TContext>> controller;
     };
 }
 
@@ -44,26 +46,42 @@ using FSM = FiniteSystem::StateMachine<TContext>;
 template<class TContext>
 void FiniteSystem::StateMachine<TContext>::transitionTo(FiniteSystem::State<TContext>& target, bool immediate)
 {
-    targetState = &target;
-
-    auto activeState = coordinator.getActiveState();
-    
-    coordinator.clearPendingTransitions();
-    
-    if (activeState && activeState->is(StateStatus::Exiting) == false)
-        coordinator.stageActiveTransition(TransitionType::Exit, activeState);
-
-    coordinator.stageCurrentTransition(targetState);
-    coordinator.stageActiveTransition(TransitionType::Enter, targetState);
+    controller.schedule(target);
 
     if (immediate)
-        coordinator.execute();
+        applyTransition();
+}
+
+template<class TContext>
+void FiniteSystem::StateMachine<TContext>::applyTransition()
+{
+    if (controller.isTransitionPending() == false)
+        return;
+
+    uint8_t const version = controller.getVersion();
+    State<TContext>* const target = controller.take();
+    State<TContext>* const state = controller.getActiveState();
+
+    if (state && controller.exit(state, nullptr, version) == false)
+        return;
+
+    controller.setCurrentState(target);
+    controller.enter(target, version);
 }
 
 template<class TContext>
 void FiniteSystem::StateMachine<TContext>::update()
 {
-    coordinator.stageActiveTransition(TransitionType::Update, targetState);
-    
-    coordinator.execute();
+    uint8_t const version = controller.getVersion();
+
+    if (controller.isTransitionPending())
+    {
+        applyTransition();
+
+        if (controller.isStale(version))
+            return;
+    }
+
+    if (State<TContext>* const active = controller.getActiveState())
+        controller.update(active, version);
 }
